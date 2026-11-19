@@ -30,6 +30,11 @@ export class GameServiceStack extends cdk.Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
+    identities.addGlobalSecondaryIndex({
+      indexName: 'ByUserId',
+      partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
+      projectionType: dynamodb.ProjectionType.ALL,
+    });
     const logins = new dynamodb.Table(this, 'LoginSessions', {
       partitionKey: { name: 'tokenHash', type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,

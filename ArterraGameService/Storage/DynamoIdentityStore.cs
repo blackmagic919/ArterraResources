@@ -32,4 +32,20 @@ public sealed class DynamoIdentityStore(IAmazonDynamoDB database, string table) 
 
         return Guid.Parse(result.Attributes["userId"].S);
     }
+
+    public async Task<PlayerProfile?> GetProfileAsync(Guid userId, CancellationToken cancellationToken) {
+        var result = await database.QueryAsync(new QueryRequest {
+            TableName = table,
+            IndexName = "ByUserId",
+            KeyConditionExpression = "userId = :user",
+            ExpressionAttributeValues = new() {
+                [":user"] = new AttributeValue(userId.ToString("D")),
+            },
+            ProjectionExpression = "displayName",
+            Limit = 1,
+        }, cancellationToken);
+        if (result.Items == null || result.Items.Count == 0) return null;
+        var item = result.Items[0];
+        return new PlayerProfile(item.TryGetValue("displayName", out var name) ? name.S : null);
+    }
 }

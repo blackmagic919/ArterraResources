@@ -46,6 +46,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapLogin();
+app.MapPlayers();
 app.MapSessions();
 app.Run();
 
