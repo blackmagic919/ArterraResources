@@ -13,6 +13,8 @@ export const hostedZoneExportName = `${pipelineName}-HostedZoneId`;
 // Public OAuth application IDs. Empty IDs leave the corresponding login disabled.
 export const googleClientId = '715074923516-cr639cuk9uhrsjai1ge40lttsur7gkbs.apps.googleusercontent.com';
 export const unityClientId = 'c9525e7f-446d-4015-8e88-befe48d42c62';
+// AWS Secrets Manager secret containing a client_secret JSON field. Never put the value here.
+export const googleClientSecretName = 'arterra/google-desktop-oauth';
 
 export const port = 9050;
 export const instanceType = 't3.micro';

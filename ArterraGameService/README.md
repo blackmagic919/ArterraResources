@@ -14,47 +14,61 @@
 
 ## Identity and login
 
-`POST /login` accepts exactly one provider credential:
+`POST /login` accepts exactly one named provider credential. Google and Unity use the same code shape:
 
 ```json
 {
   "credential": {
-    "google": { "idToken": "<Google ID token>" }
+    "google": {
+      "code": "<authorization code>",
+      "codeVerifier": "<PKCE verifier>",
+      "redirectUri": "http://127.0.0.1:49152/callback",
+      "nonce": "<43-character login nonce>"
+    }
   }
 }
 ```
 
-Google and Unity Player Accounts are independent OIDC providers. Each validates its own RS256 ID tokens against cached discovery/JWKS, issuer, configured client audience, authorized party (when present), and lifetime. Unity Gaming Services tokens are not accepted. Google credentials never pass through Unity. Provider tokens are not stored by GameService.
+For Unity, use the `unity` property and its `http://localhost:<port>/callback` redirect. The game launches the provider directly in the browser using S256 PKCE, state, and nonce. It validates the callback state, then sends the code and verifier here over HTTPS. GameService exchanges codes with the selected provider and validates the returned RS256 ID token's signature, issuer, configured client audience, authorized party (when present), expiration, and nonce before issuing an Arterra session. Provider ID tokens and access tokens never reach the game. There is no separate code-exchange endpoint and no client-supplied ID-token login path.
 
-`GET /login/providers` returns public configuration for enabled browser providers. `GOOGLE_CLIENT_ID` and `UNITY_CLIENT_ID` enable the corresponding providers; blank IDs disable them. CDK supplies these from `googleClientId` and `unityClientId` in `../ArterraDiscoveryCDK/lib/config.ts`. The game reads these settings from its selected GameService, so there is no second copy of the IDs in Unity assets.
+`GET /login/providers` exposes enabled providers' public client ID, authorization endpoint, scope, callback host, and authorization parameters. Token endpoints and client secrets stay private in the server configuration. `GOOGLE_CLIENT_ID` and `UNITY_CLIENT_ID` come from CDK's public `lib/config.ts`. Google also requires `GOOGLE_CLIENT_SECRET`; its provider stays unavailable until that private value is configured. Unity currently needs no client secret.
 
-Guests send `{ "credential": { "anonymous": { "secret": "<43-character base64url secret>" } } }`. The client generates and persists 32 random bytes locally. Only a SHA-256 digest identifies the guest in DynamoDB; knowing the public Arterra user ID is insufficient to sign in. Guest sessions require no Unity services.
+Renew an expired external session through the same endpoint:
 
-The desktop client opens the selected provider directly, using authorization code + S256 PKCE, random state, and an OIDC nonce. Google returns to `http://127.0.0.1:<random-port>/callback`; Unity returns to `http://localhost:<random-port>/callback`. Only loopback callbacks with the matching state are accepted. The game exchanges the code directly with that provider, checks the nonce, then sends its ID token to `/login`. Provider refresh tokens stay on the player's machine and obtain fresh ID tokens when an Arterra session expires. No client secret is embedded or published.
+```json
+{ "credential": { "unity": { "refreshToken": "<provider refresh token>" } } }
+```
 
-`Identities` maps the verified `(issuer, subject)` to an internal GUID. A conditional DynamoDB update makes concurrent first logins resolve to the same ID. New providers implement `IIdentityProvider` and register with DI; provider-specific credential validation remains separate from user mapping. Account linking is not implemented and identities are never linked based on email.
+Code and refresh credentials are mutually exclusive. GameService performs both providers' refresh exchanges and validates the new ID token before issuing a session. A rotated refresh token replaces the old one; if the provider returns no replacement, the client retains its existing token. The client caches the Arterra session and refresh credential per service URL and never calls a provider token endpoint itself. A rejected refresh asks the player to sign in again rather than switching to a guest.
+
+Unity's scope is `openid;offline_access`. The semicolon is literal in the browser authorization URL and the server's refresh form body, matching Unity's SDK. Both spaces and percent-encoded semicolons are rejected by Unity. Google keeps its own `openid profile`, `access_type=offline`, and consent parameters.
+
+Guests send `{ "credential": { "anonymous": { "secret": "<43-character base64url secret>" } } }`. The client generates and persists 32 random bytes locally. DynamoDB stores only a SHA-256 digest identifying the guest; the public Arterra GUID is not a login credential. Guest login needs no Unity services.
+
+`Identities` maps verified `(issuer, subject)` to an internal GUID. An atomic DynamoDB update makes concurrent first logins resolve to the same ID. Providers implement `IIdentityProvider.AuthenticateAsync`; identity lookup and Arterra session issuance are shared. Google credentials never pass through Unity. Account linking is not implemented, and names/emails never implicitly link identities.
 
 Response:
 
 ```json
 {
   "userId": "<guid>",
-  "sessionToken": "<opaque bearer credential>",
+  "sessionToken": "<opaque Arterra bearer credential>",
   "expiresAt": "<UTC timestamp>",
-  "displayName": "<name, if supplied by provider>"
+  "displayName": "<name, if supplied>",
+  "refreshToken": "<provider refresh token, if returned>"
 }
 ```
 
-Login tokens are 32 random bytes represented as hexadecimal. Only their SHA-256 hashes are stored in `LoginSessions`. They last up to 30 minutes, capped by the provider token's remaining lifetime. Every authenticated request checks expiration directly; DynamoDB TTL is only cleanup. There is no refresh endpoint: log in again with a current provider credential.
+Arterra session tokens are 32 random bytes represented as hexadecimal. Only SHA-256 hashes are stored in `LoginSessions`; provider refresh tokens and ID tokens are not stored in DynamoDB. Sessions last up to 30 minutes, capped by the verified provider token's remaining lifetime. Expiration is checked on every authenticated operation; DynamoDB TTL is only cleanup. OAuth failures expose only safe error identifiers, without callback URLs, codes, verifier values, secrets, or provider response descriptions.
 
-Send `Authorization: Bearer <sessionToken>` on authenticated operations. A login token is distinct from a multiplayer session ID.
+Send `Authorization: Bearer <sessionToken>` on authenticated operations. This login token is distinct from a multiplayer session ID.
 
 ## Session API
 
 | Method | Route | Authentication | Behavior |
 | --- | --- | --- | --- |
 | GET | `/login/providers` | Public | List configured browser providers and public OAuth settings |
-| POST | `/login` | Provider credential | Issue our login token |
+| POST | `/login` | Guest secret, provider code + PKCE, or provider refresh token | Exchange and validate the credential, then issue our session |
 | POST | `/sessions` | Login token | Allocate pending session and signed upload URLs |
 | POST | `/sessions/{id}/complete` | Owner | Verify and publish uploaded metadata; session becomes ready |
 | GET | `/sessions?limit=20&cursor=<guid>` | Public | List active, unexpired sessions |
@@ -112,14 +126,12 @@ For local HTTP development, the same executable uses Kestrel. Supply `IDENTITY_T
 
 ## OAuth application setup
 
-Google: create/select a Google Cloud project, configure Google Auth Platform branding/audience, and add your Google account as a test user while the app is in testing. In Google Auth Platform > Clients, create an OAuth client with application type **Desktop app**. Copy its client ID into `googleClientId` in `../ArterraDiscoveryCDK/lib/config.ts`. Do not use a Web application client. The desktop client uses a random loopback port and requests only `openid profile`, not email or Google API access. See https://developers.google.com/identity/protocols/oauth2/native-app.
+Google: create/select a Google Cloud project, configure Google Auth Platform branding/audience, and add your Google account as a test user while the app is in testing. In Google Auth Platform > Clients, create an OAuth client with application type **Desktop app**. Copy its client ID into `googleClientId` in `../ArterraDiscoveryCDK/lib/config.ts`. Do not use a Web application client. The desktop client uses a random loopback port and requests only `openid profile`, not email or Google API access. GameService redeems the code using the private Google client secret. See https://developers.google.com/identity/protocols/oauth2/native-app.
 
 Unity: in Unity Dashboard, open the Arterra project's Authentication > Identity Providers and configure Unity Player Accounts with the **PC** platform. Copy its OAuth client ID into `unityClientId` in the same config file. Desktop callbacks use Unity's documented `http://localhost/callback` format with a runtime port. This integration talks directly to Player Accounts over OAuth/OIDC and does not install or call the Unity Authentication SDK. See https://docs.unity.com/en-us/authentication/unity-player-accounts.
+
+Store the downloaded Desktop credential's `client_secret` privately in AWS Secrets Manager in the deployment region (`us-east-1`), using secret name `arterra/google-desktop-oauth` and a JSON field named `client_secret`. The name is configured by `googleClientSecretName` in CDK; the value must never be committed or added to public provider metadata. CDK uses a CloudFormation Secrets Manager dynamic reference to populate Lambda's `GOOGLE_CLIENT_SECRET`. Create the secret before deploying this stack update. For local development, supply the secret through private environment configuration instead.
 
 Build and deploy GameService after setting the public IDs. `GET /login/providers` on the same Alpha/Beta/Prod API used by the game should then contain the provider. Until configured, the corresponding account button reports that the provider is unavailable; guests continue to work once this service revision is deployed. This code change has not deployed infrastructure.
 
 Account linking is intentionally separate: signing in with Google and signing in with Unity create independent Arterra identities. They are not automatically merged by name or email. Steam can be added through `IIdentityProvider` using a Steamworks ticket; no Steam SDK or Steam application configuration is included here.
-
-## Authentication checks
-
-Run `dotnet run --project ../ArterraGameService.Tests/Arterra.Game.Tests.csproj`. These checks sign local test tokens and use in-memory discovery, identities, and sessions; they do not contact a real provider, AWS, or production data. They cover issuer/audience/signature/expiry rejection, provider isolation, guest credential validation, and Arterra session expiration.

@@ -19,9 +19,10 @@ builder.Services.AddHttpClient("Identity", client => client.Timeout = TimeSpan.F
 builder.Services.AddSingleton<IIdentityProvider, AnonymousIdentityProvider>();
 AddOidc("google", "GOOGLE_CLIENT_ID", "https://accounts.google.com", "https://accounts.google.com/o/oauth2/v2/auth",
     "https://oauth2.googleapis.com/token", "openid profile", "127.0.0.1",
-    new() { ["access_type"] = "offline", ["prompt"] = "consent" }, ["https://accounts.google.com", "accounts.google.com"]);
+    new() { ["access_type"] = "offline", ["prompt"] = "consent" }, ["https://accounts.google.com", "accounts.google.com"], "GOOGLE_CLIENT_SECRET");
 AddOidc("unity", "UNITY_CLIENT_ID", "https://player-login.unity.com", "https://player-login.unity.com/v1/oauth2/auth",
-    "https://player-login.unity.com/v1/oauth2/token", "openid offline_access", "localhost", new());
+    "https://player-login.unity.com/v1/oauth2/token", "openid;offline_access", "localhost",
+    new() { ["response_mode"] = "query" });
 builder.Services.AddSingleton<IIdentityStore>(services => new DynamoIdentityStore(
     services.GetRequiredService<IAmazonDynamoDB>(), Required("IDENTITY_TABLE")));
 builder.Services.AddSingleton<ILoginTokenStore>(services => new DynamoLoginTokenStore(
@@ -59,11 +60,12 @@ string Required(string key) => builder.Configuration[key]
     ?? throw new InvalidOperationException($"Missing required setting {key}.");
 
 void AddOidc(string name, string setting, string issuer, string authorization, string token,
-    string scope, string callbackHost, Dictionary<string, string> parameters, string[]? validIssuers = null) {
+    string scope, string callbackHost, Dictionary<string, string> parameters, string[]? validIssuers = null, string? secretSetting = null) {
     string? clientId = builder.Configuration[setting]?.Trim();
     if (string.IsNullOrEmpty(clientId)) return;
     builder.Services.AddSingleton<IIdentityProvider>(services => new OidcIdentityProvider(
-        new LoginProvider(name, clientId, authorization, token, scope, callbackHost, parameters), issuer,
+        new LoginProvider(name, clientId, authorization, scope, callbackHost, parameters), issuer, token,
         services.GetRequiredService<IHttpClientFactory>().CreateClient("Identity"),
-        services.GetRequiredService<IValidator<OidcCredential>>(), validIssuers));
+        services.GetRequiredService<IValidator<OidcCredential>>(), validIssuers,
+        secretSetting == null ? null : builder.Configuration[secretSetting] ?? ""));
 }

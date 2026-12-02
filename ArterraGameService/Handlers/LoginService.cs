@@ -22,7 +22,8 @@ public sealed class LoginService(
         var credential = request.Credential.EnumerateObject().Single();
         var provider = providers[credential.Name];
 
-        var identity = await provider.ValidateAsync(credential.Value, cancellationToken);
+        var result = await provider.AuthenticateAsync(credential.Value, cancellationToken);
+        var identity = result.Identity;
         var now = clock.GetUtcNow();
         var expiresAt = now + TokenLifetime;
         if (identity.ExpiresAt < expiresAt) expiresAt = identity.ExpiresAt;
@@ -31,7 +32,7 @@ public sealed class LoginService(
         var userId = await identities.GetOrCreateUserAsync(identity, cancellationToken);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         await tokens.SaveAsync(Hash(token), new AuthenticatedUser(userId, identity.DisplayName), expiresAt, cancellationToken);
-        return new LoginResponse(userId, token, expiresAt, identity.DisplayName);
+        return new LoginResponse(userId, token, expiresAt, identity.DisplayName, result.RefreshToken);
     }
 
     public Task<AuthenticatedUser?> AuthenticateAsync(string token, CancellationToken cancellationToken) {

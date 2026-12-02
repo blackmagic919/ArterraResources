@@ -20,7 +20,24 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest> {
 
 public sealed class OidcCredentialValidator : AbstractValidator<OidcCredential> {
     public OidcCredentialValidator() {
-        RuleFor(x => x.IdToken).NotEmpty().MaximumLength(16 * 1024);
+        RuleFor(x => x).Must(x => !string.IsNullOrEmpty(x.Code) != !string.IsNullOrEmpty(x.RefreshToken))
+            .WithMessage("Supply either an authorization code or a refresh token.");
+        When(x => !string.IsNullOrEmpty(x.Code), () => {
+            RuleFor(x => x.Code).MaximumLength(4096);
+            RuleFor(x => x.CodeVerifier).NotEmpty().Matches("^[A-Za-z0-9._~-]{43,128}$");
+            RuleFor(x => x.Nonce).NotEmpty().Matches("^[A-Za-z0-9_-]{43}$");
+            RuleFor(x => x.RedirectUri).NotEmpty().Must(value => Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                && uri.Scheme == "http" && uri.IsLoopback && uri.Port > 0
+                && uri.AbsolutePath == "/callback" && uri.Query.Length == 0 && uri.Fragment.Length == 0 && uri.UserInfo.Length == 0)
+                .WithMessage("Use the desktop loopback callback.");
+        });
+        When(x => !string.IsNullOrEmpty(x.RefreshToken), () => {
+            RuleFor(x => x.RefreshToken).MaximumLength(8192);
+            RuleFor(x => x.Code).Empty();
+            RuleFor(x => x.CodeVerifier).Empty();
+            RuleFor(x => x.RedirectUri).Empty();
+            RuleFor(x => x.Nonce).Empty();
+        });
     }
 }
 

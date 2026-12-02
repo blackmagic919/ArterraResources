@@ -12,7 +12,7 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
 import * as path from 'node:path';
-import { domainName, hostedZoneExportName, port, googleClientId, unityClientId } from './config';
+import { domainName, hostedZoneExportName, port, googleClientId, unityClientId, googleClientSecretName } from './config';
 
 export class GameServiceStack extends cdk.Stack {
   readonly sessions: dynamodb.Table;
@@ -86,6 +86,7 @@ export class GameServiceStack extends cdk.Stack {
         TICKET_TABLE: this.tickets.tableName,
         METADATA_BUCKET: metadata.bucketName,
         GOOGLE_CLIENT_ID: googleClientId,
+        GOOGLE_CLIENT_SECRET: cdk.SecretValue.secretsManager(googleClientSecretName, { jsonField: 'client_secret' }).unsafeUnwrap(),
         UNITY_CLIENT_ID: unityClientId,
         CONNECTIVITY_HOST: this.address.ref,
         CONNECTIVITY_PORT: String(port),
