@@ -15,15 +15,20 @@ builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IAmazonDynamoDB>(_ => new AmazonDynamoDBClient());
 builder.Services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client());
-builder.Services.AddHttpClient("Unity", client => client.Timeout = TimeSpan.FromSeconds(10));
-builder.Services.AddSingleton<IIdentityProvider>(services => new UnityIdentityProvider(
-    services.GetRequiredService<IHttpClientFactory>().CreateClient("Unity"), Required("UNITY_PROJECT_ID"), services.GetRequiredService<IValidator<UnityCredential>>()));
+builder.Services.AddHttpClient("Identity", client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddSingleton<IIdentityProvider, AnonymousIdentityProvider>();
+AddOidc("google", "GOOGLE_CLIENT_ID", "https://accounts.google.com", "https://accounts.google.com/o/oauth2/v2/auth",
+    "https://oauth2.googleapis.com/token", "openid profile", "127.0.0.1",
+    new() { ["access_type"] = "offline", ["prompt"] = "consent" }, ["https://accounts.google.com", "accounts.google.com"]);
+AddOidc("unity", "UNITY_CLIENT_ID", "https://player-login.unity.com", "https://player-login.unity.com/v1/oauth2/auth",
+    "https://player-login.unity.com/v1/oauth2/token", "openid offline_access", "localhost", new());
 builder.Services.AddSingleton<IIdentityStore>(services => new DynamoIdentityStore(
     services.GetRequiredService<IAmazonDynamoDB>(), Required("IDENTITY_TABLE")));
 builder.Services.AddSingleton<ILoginTokenStore>(services => new DynamoLoginTokenStore(
     services.GetRequiredService<IAmazonDynamoDB>(), Required("LOGIN_TABLE")));
 builder.Services.AddSingleton<IValidator<LoginRequest>, LoginRequestValidator>();
-builder.Services.AddSingleton<IValidator<UnityCredential>, UnityCredentialValidator>();
+builder.Services.AddSingleton<IValidator<OidcCredential>, OidcCredentialValidator>();
+builder.Services.AddSingleton<IValidator<AnonymousCredential>, AnonymousCredentialValidator>();
 builder.Services.AddSingleton<IValidator<CreateSessionRequest>, CreateSessionValidator>();
 builder.Services.AddSingleton<IValidator<SessionQuery>, SessionQueryValidator>();
 builder.Services.AddSingleton<LoginService>();
@@ -52,3 +57,13 @@ app.Run();
 
 string Required(string key) => builder.Configuration[key]
     ?? throw new InvalidOperationException($"Missing required setting {key}.");
+
+void AddOidc(string name, string setting, string issuer, string authorization, string token,
+    string scope, string callbackHost, Dictionary<string, string> parameters, string[]? validIssuers = null) {
+    string? clientId = builder.Configuration[setting]?.Trim();
+    if (string.IsNullOrEmpty(clientId)) return;
+    builder.Services.AddSingleton<IIdentityProvider>(services => new OidcIdentityProvider(
+        new LoginProvider(name, clientId, authorization, token, scope, callbackHost, parameters), issuer,
+        services.GetRequiredService<IHttpClientFactory>().CreateClient("Identity"),
+        services.GetRequiredService<IValidator<OidcCredential>>(), validIssuers));
+}

@@ -18,8 +18,14 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest> {
     }
 }
 
-public sealed class UnityCredentialValidator : AbstractValidator<UnityCredential> {
-    public UnityCredentialValidator() {
-        RuleFor(x => x.AuthenticationToken).NotEmpty().MaximumLength(16 * 1024);
+public sealed class OidcCredentialValidator : AbstractValidator<OidcCredential> {
+    public OidcCredentialValidator() {
+        RuleFor(x => x.IdToken).NotEmpty().MaximumLength(16 * 1024);
+    }
+}
+
+public sealed class AnonymousCredentialValidator : AbstractValidator<AnonymousCredential> {
+    public AnonymousCredentialValidator() {
+        RuleFor(x => x.Secret).NotEmpty().Matches("^[A-Za-z0-9_-]{43}$");
     }
 }

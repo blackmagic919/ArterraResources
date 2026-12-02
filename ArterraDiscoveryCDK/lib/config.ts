@@ -10,7 +10,9 @@ export const domainName = 'playarterra.com';
 export const serviceDomainName = `api.${domainName}`;
 export const hostedZoneExportName = `${pipelineName}-HostedZoneId`;
 
-export const unityProjectId = '4662aa5d-0aa4-4010-9862-bd76e184f4c9';
+// Public OAuth application IDs. Empty IDs leave the corresponding login disabled.
+export const googleClientId = '715074923516-cr639cuk9uhrsjai1ge40lttsur7gkbs.apps.googleusercontent.com';
+export const unityClientId = 'c9525e7f-446d-4015-8e88-befe48d42c62';
 
 export const port = 9050;
 export const instanceType = 't3.micro';

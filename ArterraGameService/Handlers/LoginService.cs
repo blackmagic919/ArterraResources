@@ -31,7 +31,7 @@ public sealed class LoginService(
         var userId = await identities.GetOrCreateUserAsync(identity, cancellationToken);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         await tokens.SaveAsync(Hash(token), new AuthenticatedUser(userId, identity.DisplayName), expiresAt, cancellationToken);
-        return new LoginResponse(userId, token, expiresAt);
+        return new LoginResponse(userId, token, expiresAt, identity.DisplayName);
     }
 
     public Task<AuthenticatedUser?> AuthenticateAsync(string token, CancellationToken cancellationToken) {
