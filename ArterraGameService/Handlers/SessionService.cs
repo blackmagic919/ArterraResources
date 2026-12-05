@@ -7,13 +7,16 @@ namespace Arterra.Game.Handlers;
 
 public sealed class SessionService(ISessionStore sessions, ISessionMetadata metadata,
     NetworkEndpoint connectivityEndpoint, IConnectionTicketStore tickets, TimeProvider clock,
-    IValidator<CreateSessionRequest> createValidator, IValidator<SessionQuery> queryValidator) {
+    IValidator<CreateSessionRequest> createValidator, IValidator<SessionQuery> queryValidator,
+    IReadOnlyDictionary<string, SupportedVersionRange> supportedVersions) {
 
     public async Task<CreateSessionResponse> CreateAsync(Guid userId, CreateSessionRequest request, CancellationToken cancel, string? hostDisplayName = null) {
         await createValidator.ValidateAndThrowAsync(request, cancel);
 
         var now = clock.GetUtcNow();
-        var session = new SessionRecord(Guid.NewGuid(), userId, request.Name.Trim(), "uploading", now.AddHours(1), request.MaxConnections, 0, null, hostDisplayName);
+        string? gameVersion = Version.TryParse(request.GameVersion, out var version) ? version.ToString() : null;
+        var session = new SessionRecord(Guid.NewGuid(), userId, request.Name.Trim(), "uploading", now.AddHours(1),
+            request.MaxConnections, 0, null, hostDisplayName, gameVersion);
         var uploadExpiry = now.AddMinutes(10);
         var uploads = await metadata.CreateUploadsAsync(session.SessionId, request.PreviewInfoBytes, request.DetailedInfoBytes, uploadExpiry);
         await sessions.CreateAsync(session, cancel);
@@ -93,8 +96,10 @@ public sealed class SessionService(ISessionStore sessions, ISessionMetadata meta
         var expiry = clock.GetUtcNow().AddMinutes(5);
         if (session.ExpiresAt < expiry) expiry = session.ExpiresAt;
         var urls = await metadata.GetDownloadsAsync(session.SessionId, expiry);
+        var range = session.GameVersion == null ? null : supportedVersions.GetValueOrDefault(session.GameVersion);
         return new SessionView(session.SessionId, session.Name, session.ExpiresAt,
-            session.HostEndpoint!, urls.PreviewInfo, urls.DetailedInfo, session.ConnectionCount, session.MaxConnections, session.HostDisplayName);
+            session.HostEndpoint!, urls.PreviewInfo, urls.DetailedInfo, session.ConnectionCount, session.MaxConnections,
+            session.HostDisplayName, session.GameVersion, range?.FirstSupportedVersion, range?.LastSupportedVersion);
     }
 }
 

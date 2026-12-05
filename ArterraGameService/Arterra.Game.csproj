@@ -15,5 +15,6 @@
     <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.0.107.3" />
     <PackageReference Include="AWSSDK.S3" Version="4.0.104.4" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
+    <Content Update="version-compatibility.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

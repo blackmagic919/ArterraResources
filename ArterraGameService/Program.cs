@@ -9,6 +9,7 @@ using Amazon.DynamoDBv2;
 using Amazon.S3;
 using Microsoft.AspNetCore.Authentication;
 using FluentValidation;
+using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
@@ -40,6 +41,10 @@ builder.Services.AddSingleton<ISessionMetadata>(services => new S3SessionMetadat
 builder.Services.AddSingleton(new NetworkEndpoint(Required("CONNECTIVITY_HOST"), int.Parse(Required("CONNECTIVITY_PORT"))));
 builder.Services.AddSingleton<IConnectionTicketStore>(services => new DynamoConnectionTicketStore(
     services.GetRequiredService<IAmazonDynamoDB>(), Required("TICKET_TABLE"), services.GetRequiredService<TimeProvider>()));
+var supportedVersions = JsonSerializer.Deserialize<Dictionary<string, SupportedVersionRange>>(
+    File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "version-compatibility.json")),
+    new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
+builder.Services.AddSingleton<IReadOnlyDictionary<string, SupportedVersionRange>>(supportedVersions);
 builder.Services.AddSingleton<SessionService>();
 builder.Services.AddAuthentication(LoginAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, LoginAuthenticationHandler>(LoginAuthenticationHandler.SchemeName, _ => { });

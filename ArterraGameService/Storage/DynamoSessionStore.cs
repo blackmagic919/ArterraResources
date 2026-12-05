@@ -23,6 +23,7 @@ public sealed class DynamoSessionStore(IAmazonDynamoDB database, string table, s
         };
         if (session.MaxConnections.HasValue) request.Item["maxConnections"] = Number(session.MaxConnections.Value);
         if (session.HostDisplayName != null) request.Item["hostDisplayName"] = new AttributeValue(session.HostDisplayName);
+        if (session.GameVersion != null) request.Item["gameVersion"] = new AttributeValue(session.GameVersion);
         await database.PutItemAsync(request, cancellationToken);
     }
 
@@ -121,5 +122,6 @@ public sealed class DynamoSessionStore(IAmazonDynamoDB database, string table, s
         item.TryGetValue("maxConnections", out var maximum) ? int.Parse(maximum.N, CultureInfo.InvariantCulture) : null,
         item.TryGetValue("connectionCount", out var count) ? int.Parse(count.N, CultureInfo.InvariantCulture) : 0,
         item.TryGetValue("hostIp", out var ip) ? new NetworkEndpoint(ip.S, int.Parse(item["hostPort"].N, CultureInfo.InvariantCulture)) : null,
-        item.TryGetValue("hostDisplayName", out var hostName) ? hostName.S : null);
+        item.TryGetValue("hostDisplayName", out var hostName) ? hostName.S : null,
+        item.TryGetValue("gameVersion", out var gameVersion) ? gameVersion.S : null);
 }
