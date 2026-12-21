@@ -1,3 +1,4 @@
+using Arterra.Game.Providers;
 using Arterra.Game.Schemas;
 using FluentValidation;
 using Arterra.Game.Storage;
@@ -8,7 +9,7 @@ namespace Arterra.Game.Handlers;
 public sealed class SessionService(ISessionStore sessions, ISessionMetadata metadata,
     NetworkEndpoint connectivityEndpoint, IConnectionTicketStore tickets, TimeProvider clock,
     IValidator<CreateSessionRequest> createValidator, IValidator<SessionQuery> queryValidator,
-    IReadOnlyDictionary<string, SupportedVersionRange> supportedVersions) {
+    VersionCompatibilityProvider compatibility) {
 
     public async Task<CreateSessionResponse> CreateAsync(Guid userId, CreateSessionRequest request, CancellationToken cancel, string? hostDisplayName = null) {
         await createValidator.ValidateAndThrowAsync(request, cancel);
@@ -43,8 +44,11 @@ public sealed class SessionService(ISessionStore sessions, ISessionMetadata meta
         await queryValidator.ValidateAndThrowAsync(new SessionQuery(limit, cursor), cancel);
         var page = await sessions.ListAsync(limit, cursor, cancel);
         var views = new List<SessionView>();
+        IReadOnlyDictionary<string, SupportedVersionRange>? supportedVersions = null;
         foreach (var session in page.Sessions) {
-            if (IsActive(session)) views.Add(await ViewAsync(session));
+            if (!IsActive(session)) continue;
+            supportedVersions ??= await compatibility.GetAsync(cancel);
+            views.Add(await ViewAsync(session, supportedVersions));
         }
         return new SessionList(views, page.NextCursor);
     }
@@ -52,7 +56,7 @@ public sealed class SessionService(ISessionStore sessions, ISessionMetadata meta
     public async Task<SessionView> GetActiveAsync(Guid id, CancellationToken cancel) {
         var session = await sessions.GetAsync(id, cancel);
         if (session == null || !IsActive(session)) throw new SessionRequestException(404, "Active session not found.");
-        return await ViewAsync(session);
+        return await ViewAsync(session, await compatibility.GetAsync(cancel));
     }
 
     public async Task<ConnectionTicketResponse> HostAsync(Guid id, Guid userId, CancellationToken cancel) {
@@ -92,7 +96,7 @@ public sealed class SessionService(ISessionStore sessions, ISessionMetadata meta
     private bool IsActive(SessionRecord session) => session.Status == "active"
         && session.ExpiresAt > clock.GetUtcNow() && session.HostEndpoint != null;
 
-    private async Task<SessionView> ViewAsync(SessionRecord session) {
+    private async Task<SessionView> ViewAsync(SessionRecord session, IReadOnlyDictionary<string, SupportedVersionRange> supportedVersions) {
         var expiry = clock.GetUtcNow().AddMinutes(5);
         if (session.ExpiresAt < expiry) expiry = session.ExpiresAt;
         var urls = await metadata.GetDownloadsAsync(session.SessionId, expiry);

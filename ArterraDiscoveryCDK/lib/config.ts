@@ -16,6 +16,12 @@ export const unityClientId = 'c9525e7f-446d-4015-8e88-befe48d42c62';
 // AWS Secrets Manager secret containing a client_secret JSON field. Never put the value here.
 export const googleClientSecretName = 'arterra/google-desktop-oauth';
 
+export const versionCompatibilityAppConfigPath = '/applications/Arterra/environments/Global/configurations/version-compatibility';
+// AWS AppConfig Agent Lambda extension (x86-64), published by AWS per region.
+export const appConfigAgentLayerArns: Readonly<Record<string, string>> = {
+  'us-east-1': 'arn:aws:lambda:us-east-1:027255383542:layer:AWS-AppConfig-Extension:356',
+};
+
 export const port = 9050;
 export const instanceType = 't3.micro';
 

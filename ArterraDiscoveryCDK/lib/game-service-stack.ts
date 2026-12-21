@@ -3,6 +3,7 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as eventsources from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as logs from 'aws-cdk-lib/aws-logs';
@@ -12,7 +13,10 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
 import * as path from 'node:path';
-import { domainName, hostedZoneExportName, port, googleClientId, unityClientId, googleClientSecretName } from './config';
+import {
+  domainName, hostedZoneExportName, port, googleClientId, unityClientId, googleClientSecretName,
+  appConfigAgentLayerArns, versionCompatibilityAppConfigPath,
+} from './config';
 
 export class GameServiceStack extends cdk.Stack {
   readonly sessions: dynamodb.Table;
@@ -71,11 +75,15 @@ export class GameServiceStack extends cdk.Stack {
 
     const code = lambda.Code.fromAsset(path.join(__dirname, '..', '.artifacts', 'game-service'));
     const httpLogs = new logs.LogGroup(this, 'HttpLogs', { retention: logs.RetentionDays.ONE_WEEK });
+    const appConfigAgentLayerArn = appConfigAgentLayerArns[this.region];
+    if (!appConfigAgentLayerArn) throw new Error(`Missing AWS AppConfig Agent Lambda layer ARN for ${this.region}`);
+    const appConfigAgent = lambda.LayerVersion.fromLayerVersionArn(this, 'AppConfigAgent', appConfigAgentLayerArn);
     const service = new lambda.Function(this, 'HttpHandler', {
       runtime: lambda.Runtime.DOTNET_8,
       architecture: lambda.Architecture.X86_64,
       handler: 'Arterra.Game',
       code,
+      layers: [appConfigAgent],
       memorySize: 512,
       timeout: cdk.Duration.seconds(30),
       logGroup: httpLogs,
@@ -90,8 +98,20 @@ export class GameServiceStack extends cdk.Stack {
         UNITY_CLIENT_ID: unityClientId,
         CONNECTIVITY_HOST: this.address.ref,
         CONNECTIVITY_PORT: String(port),
+        VERSION_COMPATIBILITY_APPCONFIG_PATH: versionCompatibilityAppConfigPath,
+        AWS_APPCONFIG_EXTENSION_PREFETCH_LIST: versionCompatibilityAppConfigPath,
       },
     });
+    service.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['appconfig:StartConfigurationSession', 'appconfig:GetLatestConfiguration'],
+      // The hosted profile is managed separately, so its generated IDs are unavailable at synth time.
+      resources: [this.formatArn({
+        service: 'appconfig',
+        resource: 'application',
+        resourceName: '*/environment/*/configuration/*',
+        arnFormat: cdk.ArnFormat.SLASH_RESOURCE_NAME,
+      })],
+    }));
     identities.grantReadWriteData(service);
     logins.grantReadWriteData(service);
     sessions.grantReadWriteData(service);
